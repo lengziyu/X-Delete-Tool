@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tweet Cleaner for X 商店截图预览</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #07100c; color: #f4f7f5; }
+      * { box-sizing: border-box; } body { margin: 0; min-width: 1280px; min-height: 800px; overflow: hidden; }
+      main { width: 1280px; height: 800px; padding: 74px 100px; display: grid; grid-template-columns: 1fr 500px; align-items: center; gap: 70px; background: radial-gradient(circle at 18% 8%, #1d7d4966, transparent 34%), radial-gradient(circle at 90% 85%, #15643f52, transparent 34%), #09130e; }
+      .eyebrow { color: #51dc8b; font-size: 15px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+      h1 { max-width: 550px; margin: 17px 0; font-size: 54px; line-height: 1.08; letter-spacing: -.055em; }
+      p { max-width: 475px; margin: 0; color: #b4c2ba; font-size: 20px; line-height: 1.65; }
+      .marks { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 29px; }
+      .marks span { padding: 8px 12px; border: 1px solid #315445; border-radius: 999px; color: #d4e1da; font-size: 13px; }
+      .frame { width: 454px; height: 624px; overflow: hidden; border: 1px solid #335544; border-radius: 21px; background: #0d1013; box-shadow: 0 32px 90px #000a; }
+      iframe { width: 430px; height: 600px; border: 0; transform: scale(1.052); transform-origin: top left; }
+      footer { position: absolute; right: 100px; bottom: 39px; color: #779286; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <div class="eyebrow" id="eyebrow">Local-only · Unofficial</div>
+        <h1 id="title">筛选并清理自己的 X 历史内容</h1>
+        <p id="description">选择内容类型、关键词、日期范围和保留白名单；所有内容只在你的浏览器本地处理。</p>
+        <div class="marks" id="marks"><span>回复</span><span>原创</span><span>转发</span><span>喜欢</span></div>
+      </section>
+      <div class="frame"><iframe id="popup" title="Tweet Cleaner for X"></iframe></div>
+    </main>
+    <footer>Tweet Cleaner for X · 非官方本地工具</footer>
+    <script>
+      const view = new URLSearchParams(location.search).get("view") || "filters";
+      const content = {
+        filters: ["本地筛选 · 可控清理", "筛选并清理自己的 X 历史内容", "选择内容类型、关键词、日期范围和保留白名单；所有内容只在你的浏览器本地处理。", ["回复", "原创", "转发", "喜欢"]],
+        results: ["先预览，再处理", "清理前先查看匹配结果", "扫描结果按类型汇总展示。确认前不会对 X 内容做任何修改。", ["扫描结果", "类型统计", "本地任务", "可随时暂停"]],
+        confirm: ["明确确认 · 可选备份", "每一步都由你决定", "删除前显示待处理数量和类型；JSON 备份默认不导出，按需勾选即可。", ["再次确认", "可选备份", "暂停继续", "本地处理"]]
+      }[view];
+      document.getElementById("eyebrow").textContent = content[0];
+      document.getElementById("title").textContent = content[1];
+      document.getElementById("description").textContent = content[2];
+      document.getElementById("marks").innerHTML = content[3].map((item) => `<span>${item}</span>`).join("");
+      document.getElementById("popup").src = `/popup.html?store-preview=${view}`;
+    </script>
+  </body>
+</html>

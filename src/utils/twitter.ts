@@ -1,4 +1,4 @@
-import type { CleanerFilters, TweetItem, TweetType } from "../shared/types";
+import type { CleanerFilters, TimelineKind, TweetItem, TweetType } from "../shared/types";
 
 const RESERVED_ROUTES = new Set([
   "home", "explore", "notifications", "messages", "i", "search", "settings", "compose", "jobs"
@@ -34,8 +34,12 @@ export function requireOwnProfile(): string {
   return profileHandle;
 }
 
-export async function openProfileTimeline(profileHandle: string, replies: boolean): Promise<void> {
-  const targetPath = replies ? `/${profileHandle}/with_replies` : `/${profileHandle}`;
+export async function openProfileTimeline(profileHandle: string, timeline: TimelineKind): Promise<void> {
+  const targetPath = timeline === "replies"
+    ? `/${profileHandle}/with_replies`
+    : timeline === "likes"
+      ? `/${profileHandle}/likes`
+      : `/${profileHandle}`;
   const currentPath = location.pathname.replace(/\/$/, "").toLowerCase();
   if (currentPath === targetPath.toLowerCase()) return;
 
@@ -43,7 +47,8 @@ export async function openProfileTimeline(profileHandle: string, replies: boolea
     (link) => link.pathname.replace(/\/$/, "").toLowerCase() === targetPath.toLowerCase()
   );
   if (!targetLink) {
-    throw new Error(replies ? "未找到 X 的“回复”时间线入口" : "未找到 X 的“帖子”时间线入口");
+    const label = timeline === "replies" ? "回复" : timeline === "likes" ? "喜欢" : "帖子";
+    throw new Error(`未找到 X 的“${label}”时间线入口`);
   }
   targetLink.click();
 
@@ -68,41 +73,71 @@ function getTweetIdentity(article: HTMLElement): { id: string; url: string; auth
   return null;
 }
 
-function classifyTweet(article: HTMLElement, profileHandle: string, author: string): TweetType {
+function classifyTweet(article: HTMLElement, profileHandle: string, author: string): TweetType | null {
   const socialContext = article.querySelector<HTMLElement>('[data-testid="socialContext"]')?.innerText ?? "";
-  const text = article.innerText;
-  if (/reposted|retweeted|转发了|轉發了|a reposté|hat repostet/i.test(socialContext) || author !== profileHandle) {
+  const ariaText = [...article.querySelectorAll<HTMLElement>("[aria-label]")]
+    .map((element) => element.getAttribute("aria-label") ?? "")
+    .join(" ");
+  const text = `${article.innerText} ${ariaText}`;
+  const reposted = /reposted|retweeted|转发了|轉發了|已转帖|已轉帖|a reposté|hat repostet|repostou/i.test(socialContext);
+  if (reposted) {
     return "retweet";
   }
-  if (/Replying to|回复\s*@|正在回复|En réponse à|Antwort an|Respondiendo a/i.test(text)) return "reply";
+  // Ignore promoted/recommended posts and quoted-status links that do not belong to this profile.
+  if (author !== profileHandle) return null;
+  if (
+    /Replying to|回复(?:给|給|对象|對象)?\s*@|正在回复|正在回覆|回覆(?:給)?\s*@|En réponse à|Antwort an|Respondiendo a|Em resposta a|In risposta a|返信先\s*:?\s*@|답글|Membalas|Yanıt olarak/i.test(text)
+  ) return "reply";
   return "tweet";
 }
 
-export function parseVisibleTweets(profileHandle: string): TweetItem[] {
+export function parseVisibleTweets(profileHandle: string, timeline: TimelineKind = "posts"): TweetItem[] {
   const parsed: TweetItem[] = [];
   const articles = document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]');
   for (const article of articles) {
     const identity = getTweetIdentity(article);
     const datetime = article.querySelector<HTMLTimeElement>("time[datetime]")?.dateTime;
     if (!identity || !datetime) continue;
+    const type = timeline === "likes" ? "like" : classifyTweet(article, profileHandle, identity.author);
+    if (!type) continue;
     const content = article.querySelector<HTMLElement>('[data-testid="tweetText"]')?.innerText.trim() ?? "";
     parsed.push({
       id: identity.id,
       date: new Date(datetime).toISOString(),
-      type: classifyTweet(article, profileHandle, identity.author),
+      type,
       content: content || "（无文字内容）",
       url: identity.url,
-      status: "pending"
+      status: "pending",
+      source: "timeline"
     });
   }
   return parsed;
+}
+
+export function reconcileRepliesTimeline(tweets: TweetItem[], mainTimelineIds: ReadonlySet<string>): TweetItem[] {
+  return tweets.map((tweet) =>
+    tweet.type === "tweet" && !mainTimelineIds.has(tweet.id)
+      ? { ...tweet, type: "reply" }
+      : tweet
+  );
 }
 
 export function isInRange(tweet: TweetItem, filters: CleanerFilters): boolean {
   const timestamp = Date.parse(tweet.date);
   const start = filters.startDate ? new Date(`${filters.startDate}T00:00:00`).getTime() : -Infinity;
   const end = filters.endDate ? new Date(`${filters.endDate}T23:59:59.999`).getTime() : Infinity;
-  return filters.types.includes(tweet.type) && timestamp >= start && timestamp <= end;
+  const keywords = (filters.keywords ?? []).map((keyword) => keyword.trim().toLocaleLowerCase()).filter(Boolean);
+  const content = tweet.content.toLocaleLowerCase();
+  const excluded = (filters.excludeKeywords ?? [])
+    .map((keyword) => keyword.trim().toLocaleLowerCase())
+    .filter(Boolean)
+    .some((keyword) => content.includes(keyword));
+  const keywordMatches =
+    keywords.length === 0 ||
+    (filters.keywordMode === "all"
+      ? keywords.every((keyword) => content.includes(keyword))
+      : keywords.some((keyword) => content.includes(keyword)));
+  return filters.types.includes(tweet.type) && timestamp >= start && timestamp <= end && keywordMatches && !excluded;
 }
 
 export function findTweetArticle(tweetId: string): HTMLElement | null {
@@ -140,6 +175,14 @@ function findMenuItem(pattern: RegExp): HTMLElement | null {
 export async function deleteUsingNativeUi(article: HTMLElement, type: TweetType): Promise<void> {
   article.scrollIntoView({ block: "center", behavior: "smooth" });
   await wait(500);
+
+  if (type === "like") {
+    const unlike = article.querySelector<HTMLElement>('[data-testid="unlike"]');
+    if (!unlike) throw new Error("未找到取消喜欢按钮");
+    unlike.click();
+    await wait(700);
+    return;
+  }
 
   if (type === "retweet") {
     const unretweet = article.querySelector<HTMLElement>('[data-testid="unretweet"]');

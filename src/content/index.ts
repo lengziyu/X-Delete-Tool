@@ -1,4 +1,4 @@
-import type { CleanerRequest, CleanerResponse, CleanerTask, ProgressMessage, TweetItem } from "../shared/types";
+import type { CleanerRequest, CleanerResponse, CleanerTask, ProgressMessage, TimelineKind, TweetItem } from "../shared/types";
 import { clearTask, createEmptyTask, getTask, mergeTweets, saveTask } from "../utils/storage";
 import {
   deleteUsingNativeUi,
@@ -9,6 +9,7 @@ import {
   openProfileTimeline,
   parseVisibleTweets,
   randomDeleteDelay,
+  reconcileRepliesTimeline,
   requireOwnProfile,
   wait
 } from "../utils/twitter";
@@ -52,15 +53,22 @@ if (!window.__xTweetCleanerLoaded) {
       await saveTask(task);
 
       const seen = new Map<string, TweetItem>();
-      const timelines: boolean[] = [];
-      if (filters.types.includes("tweet") || filters.types.includes("retweet")) timelines.push(false);
-      if (filters.types.includes("reply")) timelines.push(true);
+      const mainTimelineIds = new Set<string>();
+      const timelines: TimelineKind[] = [];
+      // The replies timeline often omits the textual "Replying to" marker. Scanning the
+      // main timeline first lets us identify replies by set difference without guessing.
+      if (filters.types.includes("tweet") || filters.types.includes("retweet") || filters.types.includes("reply")) {
+        timelines.push("posts");
+      }
+      if (filters.types.includes("reply")) timelines.push("replies");
+      if (filters.types.includes("like")) timelines.push("likes");
 
-      for (const repliesTimeline of timelines) {
+      for (const timeline of timelines) {
         if (stopScanning) break;
-        task.message = repliesTimeline ? "正在打开回复时间线…" : "正在打开帖子时间线…";
+        const timelineLabel = timeline === "replies" ? "回复" : timeline === "likes" ? "喜欢" : "帖子";
+        task.message = `正在打开${timelineLabel}时间线…`;
         await saveTask(task);
-        await openProfileTimeline(profileHandle, repliesTimeline);
+        await openProfileTimeline(profileHandle, timeline);
         window.scrollTo({ top: 0, behavior: "smooth" });
         await wait(1200);
 
@@ -69,9 +77,16 @@ if (!window.__xTweetCleanerLoaded) {
         let lastHeight = 0;
 
         for (let round = 0; round < 500 && !stopScanning; round += 1) {
-          const visible = parseVisibleTweets(profileHandle);
+          const parsed = parseVisibleTweets(profileHandle, timeline);
+          if (timeline === "posts") {
+            for (const tweet of parsed) mainTimelineIds.add(tweet.id);
+          }
+          const visible = timeline === "replies"
+            ? reconcileRepliesTimeline(parsed, mainTimelineIds)
+            : parsed;
           const before = seen.size;
-          for (const tweet of visible) seen.set(tweet.id, tweet);
+          const newlyVisible = visible.filter((tweet) => !seen.has(tweet.id));
+          for (const tweet of newlyVisible) seen.set(tweet.id, tweet);
 
           const matched = [...seen.values()].filter((tweet) => isInRange(tweet, filters));
           task = {
@@ -79,18 +94,20 @@ if (!window.__xTweetCleanerLoaded) {
             status: "scanning",
             tweets: mergeTweets(task.tweets, matched),
             scannedCount: seen.size,
-            message: `${repliesTimeline ? "回复" : "帖子"}时间线：已扫描 ${seen.size} 条，符合条件 ${matched.length} 条`
+            message: `${timelineLabel}时间线：已扫描 ${seen.size} 条，符合条件 ${matched.length} 条`
           };
           await saveTask(task);
 
-          const oldest = visible.reduce<number>(
+          const oldestNew = newlyVisible.reduce<number>(
             (minimum, tweet) => Math.min(minimum, Date.parse(tweet.date)),
             Number.POSITIVE_INFINITY
           );
           const startTime = filters.startDate
             ? new Date(`${filters.startDate}T00:00:00`).getTime()
             : Number.NEGATIVE_INFINITY;
-          olderThanStartRounds = oldest < startTime ? olderThanStartRounds + 1 : 0;
+          if (newlyVisible.length > 0) {
+            olderThanStartRounds = oldestNew < startTime ? olderThanStartRounds + 1 : 0;
+          }
 
           const height = document.documentElement.scrollHeight;
           stableRounds = seen.size === before && height === lastHeight ? stableRounds + 1 : 0;
@@ -105,8 +122,8 @@ if (!window.__xTweetCleanerLoaded) {
       if (cancelRequested) return;
       task.status = "scanned";
       task.message = stopScanning
-        ? `扫描已停止，保留 ${task.tweets.length} 条结果`
-        : `扫描完成，发现 ${task.tweets.length} 条待处理内容`;
+        ? `扫描已停止：读取 ${task.scannedCount} 条，匹配 ${task.tweets.length} 条`
+        : `扫描完成：读取 ${task.scannedCount} 条，匹配 ${task.tweets.length} 条`;
       await saveTask(task);
     } catch (error) {
       if (cancelRequested) return;
@@ -138,10 +155,15 @@ if (!window.__xTweetCleanerLoaded) {
 
     try {
       let task = await getTask();
-      const profileHandle = requireOwnProfile();
-      if (profileHandle !== task.profileHandle) {
-        throw new Error(`请保持在 @${task.profileHandle} 的个人主页进行删除`);
+      let loggedInHandle = getLoggedInHandle();
+      for (let attempt = 0; !loggedInHandle && attempt < 20; attempt += 1) {
+        await wait(250);
+        loggedInHandle = getLoggedInHandle();
       }
+      if (!loggedInHandle || loggedInHandle !== task.profileHandle) {
+        throw new Error(`请保持登录 @${task.profileHandle} 后继续删除`);
+      }
+      const profileHandle = task.profileHandle;
 
       task.status = "deleting";
       task.message = "正在定位第一条内容…";
@@ -152,7 +174,7 @@ if (!window.__xTweetCleanerLoaded) {
         const rightGroup = right.type === "reply" ? 1 : 0;
         return leftGroup - rightGroup || Date.parse(right.date) - Date.parse(left.date);
       });
-      let currentTimeline: boolean | null = null;
+      let currentTimeline: TimelineKind | null = null;
 
       for (const item of queue) {
         if (cancelRequested) return;
@@ -162,25 +184,48 @@ if (!window.__xTweetCleanerLoaded) {
         const current = task.tweets.find((tweet) => tweet.id === item.id);
         if (!current || current.status !== "pending") continue;
 
-        const repliesTimeline = current.type === "reply";
-        if (currentTimeline !== repliesTimeline) {
-          task.message = repliesTimeline ? "正在打开回复时间线…" : "正在打开帖子时间线…";
+        if (
+          current.source === "archive" &&
+          !location.pathname.includes(`/status/${current.id}`) &&
+          task.currentTweetId !== current.id
+        ) {
+          task.currentTweetId = current.id;
+          task.message = `正在打开归档内容 ${current.id}…`;
           await saveTask(task);
-          await openProfileTimeline(profileHandle, repliesTimeline);
+          location.assign(current.url);
+          return;
+        }
+
+        const targetTimeline: TimelineKind = current.type === "reply"
+          ? "replies"
+          : current.type === "like"
+            ? "likes"
+            : "posts";
+        if (current.source !== "archive" && currentTimeline !== targetTimeline) {
+          const timelineLabel = targetTimeline === "replies" ? "回复" : targetTimeline === "likes" ? "喜欢" : "帖子";
+          task.message = `正在打开${timelineLabel}时间线…`;
+          await saveTask(task);
+          await openProfileTimeline(profileHandle, targetTimeline);
           window.scrollTo({ top: 0, behavior: "smooth" });
           await wait(1200);
-          currentTimeline = repliesTimeline;
+          currentTimeline = targetTimeline;
         }
 
         task.currentTweetId = current.id;
         task.message = `正在定位 ${current.type === "retweet" ? "转发" : "推文"} ${current.id}`;
         await saveTask(task);
 
-        const article = await locateTweetByScrolling(
+        let article = await locateTweetByScrolling(
           current.id,
-          100,
+          current.source === "archive" ? 8 : 100,
           async () => cancelRequested || (await getTask()).status === "paused"
         );
+        if (!article && current.source === "archive" && (current.type === "retweet" || current.type === "like")) {
+          const actionTestId = current.type === "retweet" ? "unretweet" : "unlike";
+          article = [...document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')].find(
+            (candidate) => candidate.querySelector(`[data-testid="${actionTestId}"]`)
+          ) ?? null;
+        }
         if (!article) {
           if (cancelRequested) return;
           task = await getTask();
@@ -299,4 +344,12 @@ if (!window.__xTweetCleanerLoaded) {
       }
     }
   );
+
+  // Archive cleanup navigates directly to each status. Continue an explicitly started
+  // task after X loads the next page; no deletion starts unless the stored task says so.
+  void getTask().then(async (task) => {
+    if (task.status !== "deleting") return;
+    await wait(1000);
+    void runDelete();
+  });
 }

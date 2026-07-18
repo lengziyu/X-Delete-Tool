@@ -1,4 +1,5 @@
-export type TweetType = "reply" | "tweet" | "retweet";
+export type TweetType = "reply" | "tweet" | "retweet" | "like";
+export type TimelineKind = "posts" | "replies" | "likes";
 export type TaskStatus =
   | "idle"
   | "scanning"
@@ -15,6 +16,7 @@ export interface TweetItem {
   content: string;
   url: string;
   status: "pending" | "deleted" | "failed";
+  source?: "timeline" | "archive";
   error?: string;
 }
 
@@ -22,6 +24,9 @@ export interface CleanerFilters {
   types: TweetType[];
   startDate: string;
   endDate: string;
+  keywords: string[];
+  keywordMode: "any" | "all";
+  excludeKeywords?: string[];
 }
 
 export interface CleanerTask {

@@ -7,7 +7,9 @@ export function createEmptyTask(filters?: CleanerFilters): CleanerTask {
     version: 1,
     status: "idle",
     profileHandle: "",
-    filters: filters ?? { types: ["reply"], startDate: "", endDate: "" },
+    filters: filters ?? {
+      types: ["reply"], startDate: "", endDate: "", keywords: [], keywordMode: "any", excludeKeywords: []
+    },
     tweets: [],
     scannedCount: 0,
     deletedCount: 0,
@@ -19,7 +21,17 @@ export function createEmptyTask(filters?: CleanerFilters): CleanerTask {
 
 export async function getTask(): Promise<CleanerTask> {
   const result = await chrome.storage.local.get(TASK_KEY);
-  return (result[TASK_KEY] as CleanerTask | undefined) ?? createEmptyTask();
+  const task = result[TASK_KEY] as CleanerTask | undefined;
+  if (!task) return createEmptyTask();
+  return {
+    ...task,
+    filters: {
+      ...task.filters,
+      keywords: task.filters.keywords ?? [],
+      keywordMode: task.filters.keywordMode ?? "any",
+      excludeKeywords: task.filters.excludeKeywords ?? []
+    }
+  };
 }
 
 export async function saveTask(task: CleanerTask): Promise<void> {

@@ -6,6 +6,7 @@ import {
   isInRange,
   parseVisibleTweets,
   randomDeleteDelay,
+  reconcileRepliesTimeline,
   requireOwnProfile
 } from "./twitter";
 
@@ -43,7 +44,7 @@ describe("tweet parsing and filtering", () => {
           <div data-testid="tweetText">Original</div>
         </article>
         <article data-testid="tweet">
-          <div>Replying to @bob</div>
+          <div>回复给 @bob</div>
           <a href="/alice/status/101"><time datetime="2026-07-17T01:00:00.000Z"></time></a>
           <div data-testid="tweetText">Reply</div>
         </article>
@@ -51,6 +52,10 @@ describe("tweet parsing and filtering", () => {
           <div data-testid="socialContext">Alice reposted</div>
           <a href="/bob/status/102"><time datetime="2026-07-16T01:00:00.000Z"></time></a>
           <div data-testid="tweetText">Repost</div>
+        </article>
+        <article data-testid="tweet">
+          <a href="/advertiser/status/103"><time datetime="2026-07-15T01:00:00.000Z"></time></a>
+          <div data-testid="tweetText">Promoted or recommended post</div>
         </article>
       `
     );
@@ -69,8 +74,62 @@ describe("tweet parsing and filtering", () => {
       url: "https://x.com/alice/status/100",
       status: "pending" as const
     };
-    expect(isInRange(tweet, { types: ["tweet"], startDate: "2026-07-18", endDate: "2026-07-18" })).toBe(true);
-    expect(isInRange(tweet, { types: ["reply"], startDate: "2026-07-18", endDate: "2026-07-18" })).toBe(false);
+    const baseFilters = {
+      startDate: "2026-07-18", endDate: "2026-07-18", keywords: [], keywordMode: "any" as const
+    };
+    expect(isInRange(tweet, { ...baseFilters, types: ["tweet"] })).toBe(true);
+    expect(isInRange(tweet, { ...baseFilters, types: ["reply"] })).toBe(false);
+  });
+
+  it("supports case-insensitive any/all keyword matching", () => {
+    const tweet = {
+      id: "100",
+      date: "2026-07-18T01:00:00.000Z",
+      type: "tweet" as const,
+      content: "Vue Chrome Extension",
+      url: "https://x.com/alice/status/100",
+      status: "pending" as const
+    };
+    const baseFilters = { types: ["tweet" as const], startDate: "", endDate: "" };
+    expect(isInRange(tweet, { ...baseFilters, keywords: ["vue", "missing"], keywordMode: "any" })).toBe(true);
+    expect(isInRange(tweet, { ...baseFilters, keywords: ["vue", "chrome"], keywordMode: "all" })).toBe(true);
+    expect(isInRange(tweet, { ...baseFilters, keywords: ["vue", "missing"], keywordMode: "all" })).toBe(false);
+    expect(isInRange(tweet, {
+      ...baseFilters,
+      keywords: ["vue"],
+      keywordMode: "any",
+      excludeKeywords: ["CHROME"]
+    })).toBe(false);
+  });
+
+  it("reads posts from the likes timeline regardless of author", () => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<article data-testid="tweet">
+        <a href="/bob/status/202"><time datetime="2026-07-18T01:00:00.000Z"></time></a>
+        <div data-testid="tweetText">Liked post</div>
+        <button data-testid="unlike"></button>
+      </article>`
+    );
+    expect(parseVisibleTweets("alice", "likes")).toEqual([
+      expect.objectContaining({ id: "202", type: "like", content: "Liked post", source: "timeline" })
+    ]);
+  });
+
+  it("detects thread replies by comparing the posts and replies timelines", () => {
+    const baseTweet = {
+      id: "100", date: "2026-07-18T01:00:00.000Z", type: "tweet" as const,
+      content: "Original", url: "https://x.com/alice/status/100", status: "pending" as const
+    };
+    const unmarkedReply = {
+      id: "101", date: "2026-07-18T02:00:00.000Z", type: "tweet" as const,
+      content: "HI", url: "https://x.com/alice/status/101", status: "pending" as const
+    };
+    const reconciled = reconcileRepliesTimeline([baseTweet, unmarkedReply], new Set(["100"]));
+    expect(reconciled.map((tweet) => tweet.type)).toEqual(["tweet", "reply"]);
+    expect(isInRange(reconciled[1], {
+      types: ["reply"], startDate: "", endDate: "", keywords: ["Hi"], keywordMode: "any"
+    })).toBe(true);
   });
 
   it("deduplicates scan results and preserves deletion state", () => {
