@@ -1,6 +1,6 @@
-# Tweet Cleaner for X
+# X 帖子清理器
 
-Tweet Cleaner for X 是一个免费的非官方 Chrome 扩展，用于帮助用户扫描并清理自己的 X 历史内容。扩展基于 Vue 3、TypeScript、Vite 和 Chrome Extension Manifest V3 开发，不需要服务器或账号系统，与 X Corp. 无隶属、授权或背书关系。
+X 帖子清理器是一个免费的非官方 Chrome 扩展，用于帮助用户扫描并清理自己的 X 历史内容。扩展基于 Vue 3、TypeScript、Vite 和 Chrome Extension Manifest V3 开发，不需要服务器或账号系统，与 X Corp. 无隶属、授权或背书关系。
 
 ## 功能
 

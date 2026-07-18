@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Tweet Cleaner for X",
-  "short_name": "Tweet Cleaner",
-  "version": "1.1.3",
+  "name": "X 帖子清理器",
+  "short_name": "X 清理器",
+  "version": "1.1.4",
   "description": "非官方本地工具：扫描或导入归档，筛选并清理自己的 X 历史帖子与喜欢。",
   "permissions": ["storage", "scripting"],
   "host_permissions": ["https://x.com/*"],
   "action": {
-    "default_title": "Tweet Cleaner for X（非官方）",
+    "default_title": "X 帖子清理器（非官方）",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

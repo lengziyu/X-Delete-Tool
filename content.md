@@ -1,4 +1,4 @@
-# X Tweet Cleaner Chrome Extension 开发需求
+# X 帖子清理器 Chrome Extension 开发需求
 
 ## 项目介绍
 
@@ -81,7 +81,7 @@ x-tweet-cleaner/
 页面内容：
 
 ```
-X Tweet Cleaner
+X 帖子清理器
 
 
 删除类型：
@@ -372,7 +372,7 @@ https://x.com/*
 
 ## 项目介绍
 
-X Tweet Cleaner 是一个免费的 Chrome 扩展，用于帮助用户清理 X 历史推文。
+X 帖子清理器是一个免费的 Chrome 扩展，用于帮助用户清理 X 历史帖子。
 
 
 ## 功能
@@ -517,7 +517,7 @@ icons
 内容：
 
 ```
-X Tweet Cleaner
+X 帖子清理器
 
 Clean your X history easily.
 
@@ -533,7 +533,7 @@ Delete tweets, replies and retweets safely.
 名称：
 
 ```
-X Tweet Cleaner
+X 帖子清理器
 ```
 
 

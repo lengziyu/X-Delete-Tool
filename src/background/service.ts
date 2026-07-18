@@ -1,7 +1,7 @@
 import type { ProgressMessage } from "../shared/types";
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.info("X Tweet Cleaner installed. All data remains in chrome.storage.local.");
+  console.info("X 帖子清理器已安装。所有数据均保存在 chrome.storage.local。");
 });
 
 chrome.runtime.onMessage.addListener((message: ProgressMessage | { type?: string }, sender) => {

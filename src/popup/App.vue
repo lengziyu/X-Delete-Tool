@@ -429,8 +429,8 @@ onBeforeUnmount(() => {
         <svg viewBox="0 0 32 32"><path d="M9 9h14M9 15h10M9 21h7" /><path d="m20 22 5-5 2 2-5 5-3 1 1-3Z" /></svg>
       </div>
       <div class="brand-copy">
-        <h1>Tweet Cleaner for X</h1>
-        <p>Unofficial · Local-only</p>
+        <h1>X 帖子清理器</h1>
+        <p>非官方 · 仅本地运行</p>
       </div>
       <span class="connection" :class="{ online: connected }">
         <i />{{ connected ? `@${pageHandle}` : "未连接" }}
