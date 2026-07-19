@@ -62,6 +62,29 @@ export async function openProfileTimeline(profileHandle: string, timeline: Timel
   throw new Error("X 时间线切换超时，请刷新个人主页后重试");
 }
 
+export function getScanTimelinePlan(types: readonly TweetType[]): {
+  timelines: TimelineKind[];
+  restoreTimeline?: TimelineKind;
+  reconcileRepliesAfterPosts: boolean;
+} {
+  const replyOnly = types.length === 1 && types[0] === "reply";
+  if (replyOnly) {
+    // Start where the user is working: the replies tab. The posts timeline is
+    // read later only to distinguish unlabelled thread replies from originals.
+    return {
+      timelines: ["replies", "posts"],
+      restoreTimeline: "replies",
+      reconcileRepliesAfterPosts: true
+    };
+  }
+
+  const timelines: TimelineKind[] = [];
+  if (types.includes("tweet") || types.includes("retweet") || types.includes("reply")) timelines.push("posts");
+  if (types.includes("reply")) timelines.push("replies");
+  if (types.includes("like")) timelines.push("likes");
+  return { timelines, reconcileRepliesAfterPosts: false };
+}
+
 function getTweetIdentity(article: HTMLElement): { id: string; url: string; author: string } | null {
   const links = [...article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')];
   for (const link of links) {

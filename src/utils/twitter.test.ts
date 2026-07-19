@@ -3,6 +3,7 @@ import { mergeTweets } from "./storage";
 import {
   getLoggedInHandle,
   getProfileHandle,
+  getScanTimelinePlan,
   isInRange,
   parseVisibleTweets,
   randomDeleteDelay,
@@ -34,6 +35,18 @@ describe("account safety", () => {
 });
 
 describe("tweet parsing and filtering", () => {
+  it("keeps a reply-only scan on replies first and restores that tab after comparison", () => {
+    expect(getScanTimelinePlan(["reply"])).toEqual({
+      timelines: ["replies", "posts"],
+      restoreTimeline: "replies",
+      reconcileRepliesAfterPosts: true
+    });
+    expect(getScanTimelinePlan(["reply", "tweet"])).toEqual({
+      timelines: ["posts", "replies"],
+      reconcileRepliesAfterPosts: false
+    });
+  });
+
   it("classifies original posts, replies and reposts without treating a pinned post as a repost", () => {
     document.body.insertAdjacentHTML(
       "beforeend",

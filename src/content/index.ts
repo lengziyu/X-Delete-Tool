@@ -3,6 +3,7 @@ import { clearTask, createEmptyTask, getTask, mergeTweets, saveTask } from "../u
 import {
   deleteUsingNativeUi,
   getLoggedInHandle,
+  getScanTimelinePlan,
   getProfileHandle,
   isInRange,
   locateTweetByScrolling,
@@ -54,16 +55,10 @@ if (!window.__xTweetCleanerLoaded) {
 
       const seen = new Map<string, TweetItem>();
       const mainTimelineIds = new Set<string>();
-      const timelines: TimelineKind[] = [];
-      // The replies timeline often omits the textual "Replying to" marker. Scanning the
-      // main timeline first lets us identify replies by set difference without guessing.
-      if (filters.types.includes("tweet") || filters.types.includes("retweet") || filters.types.includes("reply")) {
-        timelines.push("posts");
-      }
-      if (filters.types.includes("reply")) timelines.push("replies");
-      if (filters.types.includes("like")) timelines.push("likes");
+      const replyTimelineTweets = new Map<string, TweetItem>();
+      const scanPlan = getScanTimelinePlan(filters.types);
 
-      for (const timeline of timelines) {
+      for (const timeline of scanPlan.timelines) {
         if (stopScanning) break;
         const timelineLabel = timeline === "replies" ? "回复" : timeline === "likes" ? "喜欢" : "帖子";
         task.message = `正在打开${timelineLabel}时间线…`;
@@ -81,14 +76,24 @@ if (!window.__xTweetCleanerLoaded) {
           if (timeline === "posts") {
             for (const tweet of parsed) mainTimelineIds.add(tweet.id);
           }
-          const visible = timeline === "replies"
+          if (timeline === "replies" && scanPlan.reconcileRepliesAfterPosts) {
+            for (const tweet of parsed) replyTimelineTweets.set(tweet.id, tweet);
+          }
+          const visible = timeline === "replies" && mainTimelineIds.size > 0
             ? reconcileRepliesTimeline(parsed, mainTimelineIds)
             : parsed;
           const before = seen.size;
           const newlyVisible = visible.filter((tweet) => !seen.has(tweet.id));
           for (const tweet of newlyVisible) seen.set(tweet.id, tweet);
 
-          const matched = [...seen.values()].filter((tweet) => isInRange(tweet, filters));
+          // In a reply-only run, posts are read solely as a reference set. They
+          // can never enter the deletion queue, even if X labels them oddly.
+          const matchable = scanPlan.reconcileRepliesAfterPosts && timeline === "posts"
+            ? []
+            : scanPlan.reconcileRepliesAfterPosts
+              ? visible
+              : [...seen.values()];
+          const matched = matchable.filter((tweet) => isInRange(tweet, filters));
           task = {
             ...task,
             status: "scanning",
@@ -117,6 +122,25 @@ if (!window.__xTweetCleanerLoaded) {
           window.scrollBy({ top: Math.max(700, window.innerHeight * 0.86), behavior: "smooth" });
           await wait(900);
         }
+      }
+
+      if (scanPlan.reconcileRepliesAfterPosts) {
+        const reconciledReplies = reconcileRepliesTimeline([...replyTimelineTweets.values()], mainTimelineIds);
+        const matchedReplies = reconciledReplies.filter((tweet) => isInRange(tweet, filters));
+        task = {
+          ...task,
+          tweets: mergeTweets(task.tweets, matchedReplies),
+          message: `回复时间线：已核对 ${replyTimelineTweets.size} 条，符合条件 ${matchedReplies.length} 条`
+        };
+        await saveTask(task);
+      }
+
+      if (scanPlan.restoreTimeline && !stopScanning && !cancelRequested) {
+        task.message = "正在返回回复时间线…";
+        await saveTask(task);
+        await openProfileTimeline(profileHandle, scanPlan.restoreTimeline);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        await wait(500);
       }
 
       if (cancelRequested) return;
