@@ -85,6 +85,12 @@ export function getScanTimelinePlan(types: readonly TweetType[]): {
   return { timelines, reconcileRepliesAfterPosts: false };
 }
 
+export function shouldUseDirectStatusPage(_type: TweetType, source?: TweetItem["source"]): boolean {
+  // Timeline scans stay on their matching X tab. Only archive imports need to
+  // open a fixed status URL because their content may not be loaded in a tab.
+  return source === "archive";
+}
+
 function getTweetIdentity(article: HTMLElement): { id: string; url: string; author: string } | null {
   const links = [...article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')];
   for (const link of links) {

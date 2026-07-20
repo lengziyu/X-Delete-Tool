@@ -12,6 +12,7 @@ import {
   randomDeleteDelay,
   reconcileRepliesTimeline,
   requireOwnProfile,
+  shouldUseDirectStatusPage,
   wait
 } from "../utils/twitter";
 
@@ -70,6 +71,7 @@ if (!window.__xTweetCleanerLoaded) {
         let stableRounds = 0;
         let olderThanStartRounds = 0;
         let lastHeight = 0;
+        const timelineSeenIds = new Set<string>();
 
         for (let round = 0; round < 500 && !stopScanning; round += 1) {
           const parsed = parseVisibleTweets(profileHandle, timeline);
@@ -82,9 +84,13 @@ if (!window.__xTweetCleanerLoaded) {
           const visible = timeline === "replies" && mainTimelineIds.size > 0
             ? reconcileRepliesTimeline(parsed, mainTimelineIds)
             : parsed;
-          const before = seen.size;
+          const beforeTimelineCount = timelineSeenIds.size;
+          const newlyOnTimeline = visible.filter((tweet) => !timelineSeenIds.has(tweet.id));
           const newlyVisible = visible.filter((tweet) => !seen.has(tweet.id));
-          for (const tweet of newlyVisible) seen.set(tweet.id, tweet);
+          for (const tweet of visible) {
+            timelineSeenIds.add(tweet.id);
+            if (!seen.has(tweet.id)) seen.set(tweet.id, tweet);
+          }
 
           // In a reply-only run, posts are read solely as a reference set. They
           // can never enter the deletion queue, even if X labels them oddly.
@@ -103,22 +109,22 @@ if (!window.__xTweetCleanerLoaded) {
           };
           await saveTask(task);
 
-          const oldestNew = newlyVisible.reduce<number>(
+          const oldestNew = newlyOnTimeline.reduce<number>(
             (minimum, tweet) => Math.min(minimum, Date.parse(tweet.date)),
             Number.POSITIVE_INFINITY
           );
           const startTime = filters.startDate
             ? new Date(`${filters.startDate}T00:00:00`).getTime()
             : Number.NEGATIVE_INFINITY;
-          if (newlyVisible.length > 0) {
+          if (newlyOnTimeline.length > 0) {
             olderThanStartRounds = oldestNew < startTime ? olderThanStartRounds + 1 : 0;
           }
 
           const height = document.documentElement.scrollHeight;
-          stableRounds = seen.size === before && height === lastHeight ? stableRounds + 1 : 0;
+          stableRounds = timelineSeenIds.size === beforeTimelineCount && height === lastHeight ? stableRounds + 1 : 0;
           lastHeight = height;
 
-          if (olderThanStartRounds >= 3 || stableRounds >= 8 || seen.size >= 2500) break;
+          if (olderThanStartRounds >= 3 || stableRounds >= 8 || timelineSeenIds.size >= 5000) break;
           window.scrollBy({ top: Math.max(700, window.innerHeight * 0.86), behavior: "smooth" });
           await wait(900);
         }
@@ -208,13 +214,20 @@ if (!window.__xTweetCleanerLoaded) {
         const current = task.tweets.find((tweet) => tweet.id === item.id);
         if (!current || current.status !== "pending") continue;
 
-        if (
-          current.source === "archive" &&
-          !location.pathname.includes(`/status/${current.id}`) &&
-          task.currentTweetId !== current.id
-        ) {
+        const useDirectStatusPage = shouldUseDirectStatusPage(current.type, current.source);
+        const onCurrentStatusPage = location.pathname.includes(`/status/${current.id}`);
+        if (useDirectStatusPage && !onCurrentStatusPage) {
+          if (task.currentTweetId === current.id) {
+            current.status = "failed";
+            current.error = "无法打开该内容的固定链接，可能已删除或不可访问";
+            task.failedCount = task.tweets.filter((tweet) => tweet.status === "failed").length;
+            task.message = `跳过 ${current.id}：${current.error}`;
+            task.currentTweetId = undefined;
+            await saveTask(task);
+            continue;
+          }
           task.currentTweetId = current.id;
-          task.message = `正在打开归档内容 ${current.id}…`;
+          task.message = `正在打开${current.type === "reply" ? "回复" : current.source === "archive" ? "归档内容" : "帖子"} ${current.id}…`;
           await saveTask(task);
           location.assign(current.url);
           return;
@@ -225,7 +238,7 @@ if (!window.__xTweetCleanerLoaded) {
           : current.type === "like"
             ? "likes"
             : "posts";
-        if (current.source !== "archive" && currentTimeline !== targetTimeline) {
+        if (!useDirectStatusPage && currentTimeline !== targetTimeline) {
           const timelineLabel = targetTimeline === "replies" ? "回复" : targetTimeline === "likes" ? "喜欢" : "帖子";
           task.message = `正在打开${timelineLabel}时间线…`;
           await saveTask(task);
@@ -241,7 +254,7 @@ if (!window.__xTweetCleanerLoaded) {
 
         let article = await locateTweetByScrolling(
           current.id,
-          current.source === "archive" ? 8 : 100,
+          useDirectStatusPage ? 8 : 100,
           async () => cancelRequested || (await getTask()).status === "paused"
         );
         if (!article && current.source === "archive" && (current.type === "retweet" || current.type === "like")) {
@@ -257,9 +270,16 @@ if (!window.__xTweetCleanerLoaded) {
           const missing = task.tweets.find((tweet) => tweet.id === current.id);
           if (!missing) continue;
           missing.status = "failed";
-          missing.error = "时间线中未找到，可能已删除或未完整加载";
+          missing.error = useDirectStatusPage
+            ? "内容页面中未找到该帖子，可能已删除或未完整加载"
+            : "时间线中未找到，可能已删除或未完整加载";
           task.failedCount = task.tweets.filter((tweet) => tweet.status === "failed").length;
-          task.message = `跳过未找到的内容 ${current.id}`;
+          task.message = `跳过 ${current.id}：${missing.error}`;
+          // A failed lookup usually leaves the virtualized timeline at its
+          // bottom. Reset before the next item so one miss cannot cascade into
+          // every remaining item being reported as missing.
+          window.scrollTo({ top: 0, behavior: "auto" });
+          await wait(1000);
           await saveTask(task);
           continue;
         }
@@ -277,7 +297,8 @@ if (!window.__xTweetCleanerLoaded) {
           current.status = "failed";
           current.error = error instanceof Error ? error.message : "删除失败";
           task.failedCount = task.tweets.filter((tweet) => tweet.status === "failed").length;
-          task.message = `删除 ${current.id} 失败，已跳过`;
+          task.message = `删除 ${current.id} 失败：${current.error}`;
+          document.body.click();
           await saveTask(task);
         }
 

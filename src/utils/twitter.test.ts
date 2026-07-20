@@ -8,7 +8,8 @@ import {
   parseVisibleTweets,
   randomDeleteDelay,
   reconcileRepliesTimeline,
-  requireOwnProfile
+  requireOwnProfile,
+  shouldUseDirectStatusPage
 } from "./twitter";
 
 beforeEach(() => {
@@ -45,6 +46,14 @@ describe("tweet parsing and filtering", () => {
       timelines: ["posts", "replies"],
       reconcileRepliesAfterPosts: false
     });
+  });
+
+  it("keeps timeline results on their tabs and opens only archive items directly", () => {
+    expect(shouldUseDirectStatusPage("reply", "timeline")).toBe(false);
+    expect(shouldUseDirectStatusPage("tweet", "timeline")).toBe(false);
+    expect(shouldUseDirectStatusPage("retweet", "timeline")).toBe(false);
+    expect(shouldUseDirectStatusPage("like", "timeline")).toBe(false);
+    expect(shouldUseDirectStatusPage("retweet", "archive")).toBe(true);
   });
 
   it("classifies original posts, replies and reposts without treating a pinned post as a repost", () => {

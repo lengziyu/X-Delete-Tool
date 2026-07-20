@@ -146,6 +146,7 @@ button:disabled { cursor: not-allowed; opacity: .46; box-shadow: none; }
 .tweet-meta { display: flex; align-items: center; gap: 7px; }
 .tweet-meta time { color: var(--muted); font-size: 9px; }.tweet-meta .status { margin-left: auto; font-size: 9px; }
 .status.deleted { color: var(--green); }.status.failed { color: var(--red); }.status.pending { color: var(--muted); }
+.failure-summary { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #71383b; border-radius: 10px; background: #2a1718; color: #ef9a9e; font-size: 12px; line-height: 1.5; }
 .pill { padding: 3px 6px; border-radius: 5px; font-size: 8px; font-weight: 700; }
 .pill.reply { background: #e8f2ff; color: #2670be; }.pill.tweet { background: #e5f7ed; color: #168348; }.pill.retweet { background: #f4eafb; color: #8a3fba; }.pill.like { background: #ffe8ef; color: #be2854; }
 .source-pill { padding: 3px 5px; border-radius: 5px; background: var(--panel-soft); border: 1px solid var(--line); color: var(--muted); font-size: 8px; }

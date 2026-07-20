@@ -99,6 +99,7 @@ const privacyAccepted = ref(true);
 const isScanning = computed(() => task.value.status === "scanning");
 const isDeleting = computed(() => task.value.status === "deleting");
 const pendingCount = computed(() => task.value.tweets.filter((tweet) => tweet.status === "pending").length);
+const latestFailure = computed(() => task.value.tweets.find((tweet) => tweet.status === "failed" && tweet.error));
 const progress = computed(() => {
   if (!task.value.tweets.length) return 0;
   return Math.round(((task.value.deletedCount + task.value.failedCount) / task.value.tweets.length) * 100);
@@ -539,6 +540,7 @@ onBeforeUnmount(() => {
           <div class="progress"><i :style="{ width: `${progress}%` }" /></div>
           <div class="progress-counts"><span>成功 {{ task.deletedCount }}</span><span>失败 {{ task.failedCount }}</span><span>待处理 {{ pendingCount }}</span></div>
         </div>
+        <p v-if="latestFailure" class="failure-summary">最近失败：{{ latestFailure.error }}</p>
 
         <div v-else class="stats">
           <div><span class="stat-dot reply" /><b>{{ typeCounts.reply }}</b><small>回复</small></div>
