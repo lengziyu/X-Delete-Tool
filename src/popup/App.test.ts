@@ -5,15 +5,18 @@ import App from "./App.vue";
 const sentMessages: unknown[] = [];
 let mountedApp: ReturnType<typeof createApp> | undefined;
 let storedCleanerTask: unknown;
+let storedUiLanguage: string | undefined;
 
 beforeEach(() => {
   sentMessages.length = 0;
   storedCleanerTask = undefined;
+  storedUiLanguage = undefined;
   document.body.innerHTML = '<div id="app"></div>';
   vi.stubGlobal("chrome", {
     storage: {
       local: {
-        get: vi.fn(async (key: string) => {
+        get: vi.fn(async (key: string | string[]) => {
+          if (Array.isArray(key)) return { privacyAccepted: true, uiLanguage: storedUiLanguage };
           if (key === "privacyAccepted") return { privacyAccepted: true };
           if (key === "cleanerTask" && storedCleanerTask) return { cleanerTask: storedCleanerTask };
           return {};
@@ -46,6 +49,44 @@ afterEach(() => {
 });
 
 describe("popup keyword filtering", () => {
+  it("defaults the date range to one calendar month ago through today", async () => {
+    mountedApp = createApp(App);
+    mountedApp.mount("#app");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+
+    const dateInputs = [...document.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    const now = new Date();
+    const expectedStart = new Date(now);
+    const originalDay = expectedStart.getDate();
+    expectedStart.setDate(1);
+    expectedStart.setMonth(expectedStart.getMonth() - 1);
+    const targetMonthLastDay = new Date(expectedStart.getFullYear(), expectedStart.getMonth() + 1, 0).getDate();
+    expectedStart.setDate(Math.min(originalDay, targetMonthLastDay));
+    const localDate = (date: Date) => {
+      const offset = date.getTimezoneOffset() * 60_000;
+      return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+    };
+    expect(dateInputs[0]?.value).toBe(localDate(expectedStart));
+    expect(dateInputs[1]?.value).toBe(localDate(now));
+  });
+
+  it("restores English and saves a newly selected language locally", async () => {
+    storedUiLanguage = "en";
+    mountedApp = createApp(App);
+    mountedApp.mount("#app");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+
+    expect(document.querySelector(".brand-copy h1")?.textContent).toBe("X Post Cleaner");
+    const select = document.querySelector<HTMLSelectElement>(".language-switch")!;
+    select.value = "vi";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    expect(document.querySelector(".brand-copy h1")?.textContent).toBe("Trình dọn bài X");
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({ uiLanguage: "vi" });
+  });
+
   it("turns entered text into a keyword and sends it with the scan request", async () => {
     mountedApp = createApp(App);
     mountedApp.mount("#app");

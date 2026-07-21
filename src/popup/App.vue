@@ -8,6 +8,7 @@ import type {
   ProgressMessage,
   TweetType
 } from "../shared/types";
+import { translate, translateRuntimeText, type UiLanguage } from "../shared/i18n";
 import { makeExportPayload, parseXArchive } from "../utils/archive";
 
 function createEmptyTask(): CleanerTask {
@@ -70,8 +71,12 @@ async function getStoredTask(): Promise<CleanerTask> {
 }
 
 const today = new Date();
-const yearAgo = new Date(today);
-yearAgo.setFullYear(today.getFullYear() - 1);
+const monthAgo = new Date(today);
+const originalDay = monthAgo.getDate();
+monthAgo.setDate(1);
+monthAgo.setMonth(monthAgo.getMonth() - 1);
+const targetMonthLastDay = new Date(monthAgo.getFullYear(), monthAgo.getMonth() + 1, 0).getDate();
+monthAgo.setDate(Math.min(originalDay, targetMonthLastDay));
 
 const toLocalDate = (date: Date) => {
   const offset = date.getTimezoneOffset() * 60_000;
@@ -80,8 +85,9 @@ const toLocalDate = (date: Date) => {
 
 const task = ref<CleanerTask>(createEmptyTask());
 const selectedTypes = ref<TweetType[]>(["reply"]);
-const startDate = ref(toLocalDate(yearAgo));
+const startDate = ref(toLocalDate(monthAgo));
 const endDate = ref(toLocalDate(today));
+const uiLanguage = ref<UiLanguage>("zh-CN");
 const keywords = ref<string[]>([]);
 const keywordDraft = ref("");
 const keywordMode = ref<"any" | "all">("any");
@@ -95,6 +101,11 @@ const showList = ref(false);
 const showConfirm = ref(false);
 const exportBackupBeforeDelete = ref(false);
 const privacyAccepted = ref(true);
+
+const t = (key: string, variables: Record<string, string | number> = {}) =>
+  translate(uiLanguage.value, key, variables);
+const runtimeText = (value?: string) => translateRuntimeText(value ?? "", uiLanguage.value);
+const dateLocale = computed(() => uiLanguage.value === "en" ? "en-US" : uiLanguage.value === "vi" ? "vi-VN" : "zh-CN");
 
 const isScanning = computed(() => task.value.status === "scanning");
 const isDeleting = computed(() => task.value.status === "deleting");
@@ -117,12 +128,16 @@ const pendingTypeCounts = computed(() => ({
   like: task.value.tweets.filter((tweet) => tweet.type === "like" && tweet.status === "pending").length
 }));
 
-const typeOptions: { value: TweetType; label: string; caption: string }[] = [
-  { value: "reply", label: "回复", caption: "Reply" },
-  { value: "tweet", label: "原创", caption: "Tweet" },
-  { value: "retweet", label: "转发", caption: "Retweet" },
-  { value: "like", label: "喜欢", caption: "Like" }
-];
+const typeOptions = computed<{ value: TweetType; label: string; caption: string }[]>(() => [
+  { value: "reply", label: t("reply"), caption: "Reply" },
+  { value: "tweet", label: t("tweet"), caption: "Post" },
+  { value: "retweet", label: t("retweet"), caption: "Repost" },
+  { value: "like", label: t("like"), caption: "Like" }
+]);
+
+async function saveLanguage() {
+  await chrome.storage.local.set({ uiLanguage: uiLanguage.value });
+}
 
 function toggleType(value: TweetType) {
   selectedTypes.value = selectedTypes.value.includes(value)
@@ -357,6 +372,8 @@ async function resetTask() {
     await chrome.storage.local.remove("cleanerTask");
   }
   task.value = createEmptyTask();
+  startDate.value = toLocalDate(monthAgo);
+  endDate.value = toLocalDate(today);
   showList.value = false;
 }
 
@@ -399,12 +416,15 @@ onMounted(async () => {
     error.value = "开发预览模式：完整功能请加载构建后的 Chrome 扩展";
     return;
   }
-  const [storedTask, privacyState] = await Promise.all([
+  const [storedTask, localState] = await Promise.all([
     getStoredTask(),
-    chrome.storage.local.get("privacyAccepted")
+    chrome.storage.local.get(["privacyAccepted", "uiLanguage"])
   ]);
   task.value = storedTask;
-  privacyAccepted.value = privacyState.privacyAccepted === true;
+  privacyAccepted.value = localState.privacyAccepted === true;
+  if (["zh-CN", "en", "vi"].includes(localState.uiLanguage as string)) {
+    uiLanguage.value = localState.uiLanguage as UiLanguage;
+  }
   if (task.value.filters.startDate) startDate.value = task.value.filters.startDate;
   if (task.value.filters.endDate) endDate.value = task.value.filters.endDate;
   if (task.value.filters.types.length) selectedTypes.value = [...task.value.filters.types];
@@ -430,22 +450,27 @@ onBeforeUnmount(() => {
         <svg viewBox="0 0 32 32"><path d="M9 9h14M9 15h10M9 21h7" /><path d="m20 22 5-5 2 2-5 5-3 1 1-3Z" /></svg>
       </div>
       <div class="brand-copy">
-        <h1>X 帖子清理器</h1>
-        <p>非官方 · 仅本地运行</p>
+        <h1>{{ t("appName") }}</h1>
+        <p>{{ t("subtitle") }}</p>
       </div>
+      <select v-model="uiLanguage" class="language-switch" :aria-label="t('language')" @change="saveLanguage">
+        <option value="zh-CN">中</option>
+        <option value="en">EN</option>
+        <option value="vi">VI</option>
+      </select>
       <span class="connection" :class="{ online: connected }">
-        <i />{{ connected ? `@${pageHandle}` : "未连接" }}
+        <i />{{ connected ? `@${pageHandle}` : t("disconnected") }}
       </span>
     </header>
 
     <section v-if="!showList" class="content">
-      <div v-if="error" class="notice error-notice">{{ error }}</div>
-      <div v-else-if="!connected" class="notice">请打开自己的 X 个人主页后再使用插件。</div>
+      <div v-if="error" class="notice error-notice">{{ runtimeText(error) }}</div>
+      <div v-else-if="!connected" class="notice">{{ t("openProfile") }}</div>
 
       <div class="field-group">
         <div class="section-heading">
-          <label>删除类型</label>
-          <span>可多选</span>
+          <label>{{ t("deleteType") }}</label>
+          <span>{{ t("multiSelect") }}</span>
         </div>
         <div class="type-grid">
           <button
@@ -464,161 +489,166 @@ onBeforeUnmount(() => {
 
       <div class="field-group">
         <div class="section-heading">
-          <label>关键词筛选</label>
-          <div class="match-mode" role="group" aria-label="关键词匹配方式">
-            <button :class="{ active: keywordMode === 'any' }" :disabled="isScanning || isDeleting" @click="keywordMode = 'any'">任意</button>
-            <button :class="{ active: keywordMode === 'all' }" :disabled="isScanning || isDeleting" @click="keywordMode = 'all'">全部</button>
+          <label>{{ t("keywordFilter") }}</label>
+          <div class="match-mode" role="group" :aria-label="t('keywordMatchMode')">
+            <button :class="{ active: keywordMode === 'any' }" :disabled="isScanning || isDeleting" @click="keywordMode = 'any'">{{ t("any") }}</button>
+            <button :class="{ active: keywordMode === 'all' }" :disabled="isScanning || isDeleting" @click="keywordMode = 'all'">{{ t("all") }}</button>
           </div>
         </div>
         <div class="keyword-box" :class="{ disabled: isScanning || isDeleting }">
           <span v-for="keyword in keywords" :key="keyword" class="keyword-chip">
-            {{ keyword }}<button :disabled="isScanning || isDeleting" :aria-label="`移除关键词 ${keyword}`" @click="removeKeyword(keyword)">×</button>
+            {{ keyword }}<button :disabled="isScanning || isDeleting" :aria-label="t('removeKeyword', { keyword })" @click="removeKeyword(keyword)">×</button>
           </span>
           <input
             v-model="keywordDraft"
             :disabled="isScanning || isDeleting"
-            placeholder="输入关键词，按回车添加"
+            :placeholder="t('keywordPlaceholder')"
             @keydown="handleKeywordKeydown"
             @blur="commitKeywords()"
           />
         </div>
-        <p class="keyword-help">留空则不过滤；“任意”匹配其中一个，“全部”需同时包含。</p>
+        <p class="keyword-help">{{ t("keywordHelp") }}</p>
       </div>
 
       <div class="field-group compact-field">
-        <div class="section-heading"><label>保留白名单</label><span>命中则跳过</span></div>
+        <div class="section-heading"><label>{{ t("whitelist") }}</label><span>{{ t("hitSkip") }}</span></div>
         <div class="keyword-box exclude-box" :class="{ disabled: isScanning || isDeleting }">
           <span v-for="keyword in excludeKeywords" :key="keyword" class="keyword-chip exclude-chip">
-            {{ keyword }}<button :disabled="isScanning || isDeleting" :aria-label="`移除白名单 ${keyword}`" @click="removeExcludeKeyword(keyword)">×</button>
+            {{ keyword }}<button :disabled="isScanning || isDeleting" :aria-label="t('removeWhitelist', { keyword })" @click="removeExcludeKeyword(keyword)">×</button>
           </span>
           <input
             v-model="excludeKeywordDraft"
             :disabled="isScanning || isDeleting"
-            placeholder="输入要保留的关键词"
+            :placeholder="t('whitelistPlaceholder')"
             @keydown="handleExcludeKeydown"
             @blur="commitExcludeKeywords()"
           />
         </div>
-        <p class="keyword-help">包含任一白名单词的内容不会进入待删除列表。</p>
+        <p class="keyword-help">{{ t("whitelistHelp") }}</p>
       </div>
 
       <div class="field-group">
-        <div class="section-heading"><label>时间范围</label><span>包含首尾日期</span></div>
+        <div class="section-heading"><label>{{ t("dateRange") }}</label><span>{{ t("inclusiveDates") }}</span></div>
         <div class="date-grid">
-          <label><span>开始时间</span><input v-model="startDate" type="date" :disabled="isScanning || isDeleting" /></label>
+          <label><span>{{ t("startDate") }}</span><input v-model="startDate" type="date" :disabled="isScanning || isDeleting" /></label>
           <span class="date-arrow">→</span>
-          <label><span>结束时间</span><input v-model="endDate" type="date" :disabled="isScanning || isDeleting" /></label>
+          <label><span>{{ t("endDate") }}</span><input v-model="endDate" type="date" :disabled="isScanning || isDeleting" /></label>
         </div>
       </div>
 
       <div class="archive-card">
-        <div><b>导入 X 数据归档</b><small>本地读取 ZIP / tweets.js / like.js；喜欢按原帖发布时间筛选</small></div>
+        <div><b>{{ t("archiveTitle") }}</b><small>{{ t("archiveHelp") }}</small></div>
         <label class="archive-button" :class="{ disabled: isScanning || isDeleting || importingArchive }">
-          {{ importingArchive ? "读取中…" : "选择文件" }}
+          {{ importingArchive ? t("reading") : t("chooseFile") }}
           <input type="file" accept=".zip,.js,.json,application/zip" :disabled="isScanning || isDeleting || importingArchive" @change="importArchive" />
         </label>
       </div>
 
       <button v-if="!isScanning" class="primary scan-button" :disabled="!connected || isDeleting" @click="startScan">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" /></svg>
-        {{ task.tweets.length ? "重新扫描" : "开始扫描" }}
+        {{ task.tweets.length ? t("rescan") : t("startScan") }}
       </button>
-      <button v-else class="secondary scan-button" @click="stopScan">停止扫描</button>
+      <button v-else class="secondary scan-button" @click="stopScan">{{ t("stopScan") }}</button>
 
       <section v-if="task.status !== 'idle'" class="result-card">
         <div class="result-title">
           <div>
-            <span class="eyebrow">{{ isScanning ? "SCANNING" : isDeleting ? "DELETING" : "SCAN RESULT" }}</span>
-            <h2>{{ task.message }}</h2>
+            <span class="eyebrow">{{ isScanning ? t("scanning") : isDeleting ? t("deleting") : t("scanResult") }}</span>
+            <h2>{{ runtimeText(task.message) }}</h2>
           </div>
           <div v-if="isScanning" class="spinner" />
           <strong v-else>{{ task.tweets.length }}</strong>
         </div>
         <p v-if="task.filters.startDate || task.filters.endDate" class="filter-summary">
-          生效日期：{{ task.filters.startDate || "不限" }} ～ {{ task.filters.endDate || "不限" }}
+          {{ t("effectiveDate") }}：{{ task.filters.startDate || t("unlimited") }} ～ {{ task.filters.endDate || t("unlimited") }}
         </p>
 
         <div v-if="isDeleting || task.status === 'paused' || task.status === 'completed'" class="progress-wrap">
-          <div class="progress-meta"><span>删除进度</span><b>{{ progress }}%</b></div>
+          <div class="progress-meta"><span>{{ t("deleteProgress") }}</span><b>{{ progress }}%</b></div>
           <div class="progress"><i :style="{ width: `${progress}%` }" /></div>
-          <div class="progress-counts"><span>成功 {{ task.deletedCount }}</span><span>失败 {{ task.failedCount }}</span><span>待处理 {{ pendingCount }}</span></div>
+          <div class="progress-counts"><span>{{ t("success") }} {{ task.deletedCount }}</span><span>{{ t("failed") }} {{ task.failedCount }}</span><span>{{ t("pending") }} {{ pendingCount }}</span></div>
         </div>
-        <p v-if="latestFailure" class="failure-summary">最近失败：{{ latestFailure.error }}</p>
+        <p v-if="latestFailure" class="failure-summary">{{ t("recentFailure") }}：{{ runtimeText(latestFailure.error) }}</p>
 
         <div v-else class="stats">
-          <div><span class="stat-dot reply" /><b>{{ typeCounts.reply }}</b><small>回复</small></div>
-          <div><span class="stat-dot tweet" /><b>{{ typeCounts.tweet }}</b><small>原创</small></div>
-          <div><span class="stat-dot retweet" /><b>{{ typeCounts.retweet }}</b><small>转发</small></div>
-          <div><span class="stat-dot like" /><b>{{ typeCounts.like }}</b><small>喜欢</small></div>
+          <div><span class="stat-dot reply" /><b>{{ typeCounts.reply }}</b><small>{{ t("reply") }}</small></div>
+          <div><span class="stat-dot tweet" /><b>{{ typeCounts.tweet }}</b><small>{{ t("tweet") }}</small></div>
+          <div><span class="stat-dot retweet" /><b>{{ typeCounts.retweet }}</b><small>{{ t("retweet") }}</small></div>
+          <div><span class="stat-dot like" /><b>{{ typeCounts.like }}</b><small>{{ t("like") }}</small></div>
         </div>
 
         <div class="result-actions">
-          <button class="text-button" :disabled="!task.tweets.length" @click="showList = true">查看列表</button>
-          <button class="text-button export-button" :disabled="!task.tweets.length" @click="downloadTaskExport('result')">导出记录</button>
-          <button v-if="task.status === 'deleting'" class="danger-outline" @click="pauseDelete">暂停</button>
-          <button v-else-if="task.status === 'paused'" class="primary compact" @click="resumeDelete">继续</button>
+          <button class="text-button" :disabled="!task.tweets.length" @click="showList = true">{{ t("viewList") }}</button>
+          <button class="text-button export-button" :disabled="!task.tweets.length" @click="downloadTaskExport('result')">{{ t("exportRecord") }}</button>
+          <button v-if="task.status === 'deleting'" class="danger-outline" @click="pauseDelete">{{ t("pause") }}</button>
+          <button v-else-if="task.status === 'paused'" class="primary compact" @click="resumeDelete">{{ t("resume") }}</button>
           <button
             v-else-if="task.status !== 'completed'"
             class="danger"
             :disabled="!pendingCount || isScanning"
             @click="showConfirm = true"
-          >开始删除</button>
-          <button v-else class="secondary compact" @click="resetTask">完成</button>
+          >{{ t("startDelete") }}</button>
+          <button v-else class="secondary compact" @click="resetTask">{{ t("done") }}</button>
         </div>
-        <button v-if="!isDeleting" class="clear-record" @click="resetTask">清除本地任务记录</button>
+        <button v-if="!isDeleting" class="clear-record" @click="resetTask">{{ t("clearTask") }}</button>
       </section>
 
-      <div class="privacy"><span>⌁</span><p><b>所有数据仅在本地处理</b><br />账号名、帖子内容和导入归档不会上传。</p></div>
+      <div class="privacy"><span>⌁</span><p><b>{{ t("localOnlyTitle") }}</b><br />{{ t("localOnlyHelp") }}</p></div>
     </section>
 
     <section v-else class="list-view">
       <div class="list-header">
         <button class="back" @click="showList = false">←</button>
-        <div><h2>待处理列表</h2><p>共 {{ task.tweets.length }} 条内容</p></div>
+        <div><h2>{{ t("pendingList") }}</h2><p>{{ t("totalItems", { count: task.tweets.length }) }}</p></div>
       </div>
       <div class="tweet-list">
         <article v-for="tweet in task.tweets" :key="tweet.id" class="tweet-row">
           <div class="tweet-meta">
-            <span :class="['pill', tweet.type]">{{ tweet.type === 'reply' ? '回复' : tweet.type === 'tweet' ? '原创' : tweet.type === 'retweet' ? '转发' : '喜欢' }}</span>
-            <span v-if="tweet.source === 'archive'" class="source-pill">归档</span>
-            <time>{{ new Date(tweet.date).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
-            <span :class="['status', tweet.status]">{{ tweet.status === 'pending' ? '待处理' : tweet.status === 'deleted' ? '已完成' : '失败' }}</span>
+            <span :class="['pill', tweet.type]">{{ t(tweet.type) }}</span>
+            <span v-if="tweet.source === 'archive'" class="source-pill">{{ t("archive") }}</span>
+            <time>{{ new Date(tweet.date).toLocaleString(dateLocale, { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
+            <span :class="['status', tweet.status]">{{ tweet.status === 'pending' ? t("pending") : tweet.status === 'deleted' ? t("completed") : t("failed") }}</span>
           </div>
           <p>{{ tweet.content }}</p>
-          <small v-if="tweet.error">{{ tweet.error }}</small>
+          <small v-if="tweet.error">{{ runtimeText(tweet.error) }}</small>
         </article>
-        <div v-if="!task.tweets.length" class="empty">暂无扫描结果</div>
+        <div v-if="!task.tweets.length" class="empty">{{ t("emptyResult") }}</div>
       </div>
     </section>
 
     <div v-if="showConfirm" class="modal-backdrop" @click.self="showConfirm = false">
       <section class="modal">
         <div class="warning-icon">!</div>
-        <h2>确认删除 {{ pendingCount }} 条内容？</h2>
-        <p>该操作无法恢复。插件会每隔 2–5 秒处理一条；X 仍可能限制高频自动操作，限速不代表无风控风险。</p>
+        <h2>{{ t("confirmDelete", { count: pendingCount }) }}</h2>
+        <p>{{ t("deleteRisk") }}</p>
         <label class="backup-option">
           <input v-model="exportBackupBeforeDelete" type="checkbox" />
-          <span><b>删除前导出 JSON 备份</b><small>可用于事后核对原文，不能自动恢复帖子</small></span>
+          <span><b>{{ t("exportBackup") }}</b><small>{{ t("backupHelp") }}</small></span>
         </label>
         <div class="modal-summary">
-          <span>回复 {{ pendingTypeCounts.reply }}</span><span>原创 {{ pendingTypeCounts.tweet }}</span><span>转发 {{ pendingTypeCounts.retweet }}</span><span>喜欢 {{ pendingTypeCounts.like }}</span>
+          <span>{{ t("reply") }} {{ pendingTypeCounts.reply }}</span><span>{{ t("tweet") }} {{ pendingTypeCounts.tweet }}</span><span>{{ t("retweet") }} {{ pendingTypeCounts.retweet }}</span><span>{{ t("like") }} {{ pendingTypeCounts.like }}</span>
         </div>
         <div class="modal-actions">
-          <button class="secondary" @click="showConfirm = false">取消</button>
-          <button class="danger" @click="startDelete">确认并开始</button>
+          <button class="secondary" @click="showConfirm = false">{{ t("cancel") }}</button>
+          <button class="danger" @click="startDelete">{{ t("confirmStart") }}</button>
         </div>
       </section>
     </div>
 
     <div v-if="!privacyAccepted" class="modal-backdrop consent-backdrop">
       <section class="modal consent-modal">
+        <select v-model="uiLanguage" class="consent-language" :aria-label="t('language')" @change="saveLanguage">
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+          <option value="vi">Tiếng Việt</option>
+        </select>
         <div class="privacy-icon">⌁</div>
-        <span class="eyebrow">首次使用说明</span>
-        <h2>你的内容只在本地处理</h2>
-        <p>扫描或导入归档时会读取帖子 ID、日期、类型和文字，用于筛选及展示待删除列表。数据仅保存在本机 Chrome Storage，不会上传或交给第三方。</p>
-        <button class="policy-link" @click="openPrivacyPolicy">查看完整隐私政策</button>
-        <button class="primary consent-button" @click="acceptPrivacyDisclosure">了解并同意，继续使用</button>
-        <small>本扩展是非官方工具，与 X Corp. 无隶属或授权关系。</small>
+        <span class="eyebrow">{{ t("firstUse") }}</span>
+        <h2>{{ t("consentTitle") }}</h2>
+        <p>{{ t("consentText") }}</p>
+        <button class="policy-link" @click="openPrivacyPolicy">{{ t("privacyPolicy") }}</button>
+        <button class="primary consent-button" @click="acceptPrivacyDisclosure">{{ t("consentButton") }}</button>
+        <small>{{ t("unofficial") }}</small>
       </section>
     </div>
   </main>
