@@ -151,10 +151,22 @@ export function reconcileRepliesTimeline(tweets: TweetItem[], mainTimelineIds: R
   );
 }
 
+function localDateKey(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function isInRange(tweet: TweetItem, filters: CleanerFilters): boolean {
-  const timestamp = Date.parse(tweet.date);
-  const start = filters.startDate ? new Date(`${filters.startDate}T00:00:00`).getTime() : -Infinity;
-  const end = filters.endDate ? new Date(`${filters.endDate}T23:59:59.999`).getTime() : Infinity;
+  const tweetDate = localDateKey(tweet.date);
+  const dateMatches = Boolean(
+    tweetDate &&
+    (!filters.startDate || tweetDate >= filters.startDate) &&
+    (!filters.endDate || tweetDate <= filters.endDate)
+  );
   const keywords = (filters.keywords ?? []).map((keyword) => keyword.trim().toLocaleLowerCase()).filter(Boolean);
   const content = tweet.content.toLocaleLowerCase();
   const excluded = (filters.excludeKeywords ?? [])
@@ -166,7 +178,7 @@ export function isInRange(tweet: TweetItem, filters: CleanerFilters): boolean {
     (filters.keywordMode === "all"
       ? keywords.every((keyword) => content.includes(keyword))
       : keywords.some((keyword) => content.includes(keyword)));
-  return filters.types.includes(tweet.type) && timestamp >= start && timestamp <= end && keywordMatches && !excluded;
+  return filters.types.includes(tweet.type) && dateMatches && keywordMatches && !excluded;
 }
 
 export function findTweetArticle(tweetId: string): HTMLElement | null {

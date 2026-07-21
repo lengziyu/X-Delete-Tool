@@ -150,6 +150,9 @@ if (!window.__xTweetCleanerLoaded) {
       }
 
       if (cancelRequested) return;
+      // Re-apply every active filter before presenting the final list. This
+      // prevents partial/resumed scan state from retaining stale date results.
+      task.tweets = task.tweets.filter((tweet) => isInRange(tweet, filters));
       task.status = "scanned";
       task.message = stopScanning
         ? `扫描已停止：读取 ${task.scannedCount} 条，匹配 ${task.tweets.length} 条`
@@ -194,6 +197,18 @@ if (!window.__xTweetCleanerLoaded) {
         throw new Error(`请保持登录 @${task.profileHandle} 后继续删除`);
       }
       const profileHandle = task.profileHandle;
+
+      const pendingOutsideFilters = task.tweets.filter(
+        (tweet) => tweet.status === "pending" && !isInRange(tweet, task.filters)
+      );
+      if (pendingOutsideFilters.length) {
+        const excludedIds = new Set(pendingOutsideFilters.map((tweet) => tweet.id));
+        task.tweets = task.tweets.filter(
+          (tweet) => tweet.status !== "pending" || !excludedIds.has(tweet.id)
+        );
+        task.message = `删除前已排除 ${pendingOutsideFilters.length} 条不符合当前筛选条件的内容`;
+        await saveTask(task);
+      }
 
       task.status = "deleting";
       task.message = "正在定位第一条内容…";

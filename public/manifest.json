@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "X 帖子清理器",
   "short_name": "X 清理器",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "非官方本地工具：扫描或导入归档，筛选并清理自己的 X 历史帖子与喜欢。",
   "permissions": ["storage", "scripting"],
   "host_permissions": ["https://x.com/*"],

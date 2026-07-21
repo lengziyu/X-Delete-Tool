@@ -534,6 +534,9 @@ onBeforeUnmount(() => {
           <div v-if="isScanning" class="spinner" />
           <strong v-else>{{ task.tweets.length }}</strong>
         </div>
+        <p v-if="task.filters.startDate || task.filters.endDate" class="filter-summary">
+          生效日期：{{ task.filters.startDate || "不限" }} ～ {{ task.filters.endDate || "不限" }}
+        </p>
 
         <div v-if="isDeleting || task.status === 'paused' || task.status === 'completed'" class="progress-wrap">
           <div class="progress-meta"><span>删除进度</span><b>{{ progress }}%</b></div>

@@ -87,10 +87,10 @@ describe("tweet parsing and filtering", () => {
     expect(tweets.map((tweet) => tweet.id)).toEqual(["100", "101", "102"]);
   });
 
-  it("uses inclusive date bounds and selected types", () => {
+  it("uses inclusive local calendar-date bounds and selected types", () => {
     const tweet = {
       id: "100",
-      date: "2026-07-18T01:00:00.000Z",
+      date: new Date(2026, 6, 18, 0, 0, 0).toISOString(),
       type: "tweet" as const,
       content: "test",
       url: "https://x.com/alice/status/100",
@@ -101,6 +101,14 @@ describe("tweet parsing and filtering", () => {
     };
     expect(isInRange(tweet, { ...baseFilters, types: ["tweet"] })).toBe(true);
     expect(isInRange(tweet, { ...baseFilters, types: ["reply"] })).toBe(false);
+    expect(isInRange(
+      { ...tweet, date: new Date(2026, 6, 17, 23, 59, 59).toISOString() },
+      { ...baseFilters, types: ["tweet"] }
+    )).toBe(false);
+    expect(isInRange(
+      { ...tweet, date: new Date(2026, 6, 19, 0, 0, 0).toISOString() },
+      { ...baseFilters, types: ["tweet"] }
+    )).toBe(false);
   });
 
   it("supports case-insensitive any/all keyword matching", () => {
